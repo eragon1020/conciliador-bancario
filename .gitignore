@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.env
+.venv/
+venv/
+
+# Django
+db.sqlite3
+db.sqlite3-journal
+backend/staticfiles/
+backend/media/
+staticfiles/
+
+# Node
+node_modules/
+dist/
+frontend/dist/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Archivos temporales Excel
+~$*
+
+# Datos de conciliaciones (nunca subir bases ni respaldos)
+storage/
+conciliaciones manuales/
+*.db
+*.sqlite3

@@ -1,0 +1,47 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: conciliador_db
+    environment:
+      POSTGRES_DB: conciliador
+      POSTGRES_USER: conciliador
+      POSTGRES_PASSWORD: conciliador
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conciliador -d conciliador"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    container_name: conciliador_backend
+    environment:
+      DEBUG: "True"
+      SECRET_KEY: "dev-secret-key"
+      ALLOWED_HOSTS: "*"
+      CORS_ALLOW_ALL_ORIGINS: "True"
+      DATABASE_URL: "postgres://conciliador:conciliador@db:5432/conciliador"
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    container_name: conciliador_frontend
+    environment:
+      VITE_PROXY_TARGET: "http://backend:8000"
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:
