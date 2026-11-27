@@ -4,6 +4,7 @@ from django.test import SimpleTestCase
 
 from core.engine.clasificador import calcular_saldo_libros, clasificar_partidas
 from core.engine.cruce import cruzar_movimientos
+from core.engine.gastos_bancarios import cruzar_gastos_bancarios
 from core.parsers.base import Movimiento
 
 
@@ -84,3 +85,27 @@ class CruceTests(SimpleTestCase):
 
         self.assertEqual(len(resultado["gastos_bancarios_cruzados"]), 1)
         self.assertEqual(resultado["regla2"], [])
+
+    def test_cruza_gastos_bancarios_no_borra_creditos_duplicados(self):
+        """
+        Regresión: contabilidad_restante usaba un filtro 'if m != match' sobre
+        un dataclass con __eq__ por valor. Con dos créditos idénticos en
+        contabilidad, eso eliminaba AMBOS en vez de solo el que hizo match
+        con el total de gastos bancarios.
+        """
+        gastos_banco = [mov(200, "D", descripcion="GMF")]
+        credito_match = mov(200, "C", descripcion="GMF", fuente="contabilidad")
+        credito_duplicado = mov(200, "C", descripcion="GMF", fuente="contabilidad")
+        otro_credito = mov(500, "C", descripcion="OTRO", fuente="contabilidad")
+        contabilidad = [credito_match, credito_duplicado, otro_credito]
+
+        cruzados, sin_cruzar, restante = cruzar_gastos_bancarios(
+            gastos_banco, contabilidad
+        )
+
+        self.assertEqual(cruzados, gastos_banco)
+        self.assertEqual(sin_cruzar, [])
+        # Solo debe eliminarse UNA de las dos coincidencias de 200, no ambas.
+        self.assertEqual(len(restante), 2)
+        valores_restantes = sorted(m.valor for m in restante)
+        self.assertEqual(valores_restantes, [200, 500])
