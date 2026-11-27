@@ -1,103 +1,111 @@
-GASTOS_BANCARIOS = {
-    "occidente": [
-        "GMF",
-        "IVA COBRADO",
-        "COMIS CONSIG NACIONAL EN AVAL",
-        "INTERESES DE SOBREGIRO",
-        "CUOTA DE MANEJO RED PUBLICA INTERNET",
-    ],
-    "davivienda": [
-        "GMF GRAVAMEN MVTO FINANCIERO",
-        "COBRO IVA SERVICIOS FINANCIEROS",
-        "COBRO CUOTA DE MANEJO TARJETA DEBITO",
-        "COBRO SERVICIO MANEJO PORTAL",
-        "INTERESES DE SOBREGIRO",
-        "COBRO PAGO PROVEEDORES OTROS BANCOS",
-    ],
-    "colpatria": [
-        "CN COBRO MES ACH 0526",
-        "COM.IVA MES B.VIR",
-        "COM.IVA MES P.EMP",
-        "COM.MES B.VIRTUAL",
-        "COM.MES PAGO EMPR",
-        "CREDIFACIL DB FONDOM",
-    ],
-    "bancolombia": [
-        "IMPTO GOBIERNO 4X1000",
-        "COBRO IVA COMISION QR",
-        "COBRO IVA PAGOS AUTOMATICOS",
-        "COBRO COMISION QR",
-        "SERVICIO PAGO A PROVEEDORES",
-        "VALOR IVA",
-        "SERVICIO PAGO A OTROS BANCOS",
-        "VALOR IVA CXC MON",
-        "COMISION AMEX",
-        "SERVICIO PAGOS A TERCEROS",
-        "IVA CUOTA PLAN CANAL NEGOCIOS",
-        "IVA POR COMISIONES CORRIENTE",
-        "COMIS CONSIGNACION CB",
-        "IMPTO GOBIERNO 4X1000 CXC",
-        "CXC COMIS CONSIGNACION CB",
-        "CUOTA PLAN CANAL NEGOCIOS",
-        "CUOTA MANEJO TARJETA PREPAGO",
-    ],
-}
+from datetime import date
+
+from django.test import SimpleTestCase
+
+from core.engine.clasificador import calcular_saldo_libros, clasificar_partidas
+from core.engine.cruce import cruzar_movimientos
+from core.engine.gastos_bancarios import cruzar_gastos_bancarios
+from core.parsers.base import Movimiento
 
 
-def es_gasto_bancario(descripcion: str, banco: str) -> bool:
-    """
-    Verifica si un movimiento es un gasto bancario
-    basado en la descripcion y el banco.
-    """
-    banco = banco.lower().strip()
-    descripciones = GASTOS_BANCARIOS.get(banco, [])
-    descripcion_upper = descripcion.upper().strip()
-    return any(gasto.upper() in descripcion_upper for gasto in descripciones)
+def mov(valor, naturaleza, descripcion="mov", fuente="banco"):
+    return Movimiento(
+        fecha=date(2026, 6, 1),
+        valor=valor,
+        naturaleza=naturaleza,
+        descripcion=descripcion,
+        referencia="REF",
+        banco="occidente",
+        fuente=fuente,
+    )
 
 
-def separar_gastos_bancarios(movimientos: list, banco: str) -> tuple:
-    """
-    Separa los movimientos en dos listas:
-    - gastos bancarios identificados por descripcion
-    - movimientos normales
-    """
-    gastos = []
-    normales = []
-    for mov in movimientos:
-        if es_gasto_bancario(mov.descripcion, banco):
-            gastos.append(mov)
-        else:
-            normales.append(mov)
-    return gastos, normales
+class CruceTests(SimpleTestCase):
+    def test_cruza_credito_banco_con_debito_contabilidad(self):
+        banco = [mov(1000, "C")]
+        contabilidad = [mov(1000, "D", fuente="contabilidad")]
 
+        resultado = cruzar_movimientos(banco, contabilidad, "occidente")
 
-def cruzar_gastos_bancarios(
-    gastos_banco: list,
-    movimientos_contabilidad: list,
-) -> tuple:
-    """
-    Intenta cruzar el total de gastos bancarios contra
-    un unico credito en contabilidad.
-    Retorna (cruzados, gastos_sin_cruzar, contabilidad_restante)
-    """
-    if not gastos_banco:
-        return [], [], movimientos_contabilidad
+        self.assertEqual(len(resultado["cruzados"]), 1)
+        self.assertEqual(resultado["regla1"], [])
+        self.assertEqual(resultado["regla4"], [])
 
-    total_gastos = round(sum(m.valor for m in gastos_banco), 2)
+    def test_clasifica_las_cuatro_reglas(self):
+        banco = [
+            mov(100, "C"),  # regla 1: sin contrapartida
+            mov(50, "D"),   # regla 2: sin contrapartida
+        ]
+        contabilidad = [
+            mov(70, "C", fuente="contabilidad"),  # regla 3
+            mov(80, "D", fuente="contabilidad"),  # regla 4
+        ]
 
-    # Buscar en contabilidad un credito que coincida con el total
-    contabilidad_creditos = [
-        m for m in movimientos_contabilidad if m.naturaleza == "C"
-    ]
+        resultado = cruzar_movimientos(banco, contabilidad, "occidente")
+        clasificacion = clasificar_partidas(resultado)
 
-    match = None
-    for mov in contabilidad_creditos:
-        if abs(mov.valor - total_gastos) <= 1.0:  # tolerancia de $1
-            match = mov
-            break
+        self.assertEqual(clasificacion["consignaciones_pendientes"]["total"], 100)
+        self.assertEqual(clasificacion["giros_pendientes"]["total"], 50)
+        self.assertEqual(clasificacion["cheques_pendientes"]["total"], 70)
+        self.assertEqual(clasificacion["notas_debito_pendientes"]["total"], 80)
 
-    if match:
-        contabilidad_restante = [m for m in movimientos_contabilidad if m != match]
-        return gastos_banco, [], contabilidad_restante
-    else:
-        return [], gastos_banco, movimientos_contabilidad
+    def test_formula_saldo_libros(self):
+        clasificacion = {
+            "consignaciones_pendientes": {"total": 100},
+            "giros_pendientes": {"total": 50},
+            "cheques_pendientes": {"total": 70},
+            "notas_debito_pendientes": {"total": 80},
+        }
+        # 1000 + 100 - 50 + 70 - 80 = 1040
+        self.assertEqual(calcular_saldo_libros(1000, clasificacion), 1040)
+
+    def test_detecta_cruce_con_diferencia(self):
+        banco = [mov(1000, "C")]
+        contabilidad = [mov(999.5, "D", fuente="contabilidad")]
+
+        resultado = cruzar_movimientos(banco, contabilidad, "occidente")
+
+        self.assertEqual(len(resultado["cruzados"]), 1)
+        self.assertEqual(len(resultado["cruzados_con_diferencia"]), 1)
+        self.assertAlmostEqual(
+            resultado["cruzados_con_diferencia"][0]["diferencia"], 0.5
+        )
+
+    def test_separa_gastos_bancarios(self):
+        banco = [
+            mov(1000, "C", descripcion="TRANSFERENCIA"),
+            mov(200, "D", descripcion="GMF GRAVAMEN"),
+        ]
+        contabilidad = [
+            mov(1000, "D", fuente="contabilidad"),
+            mov(200, "C", descripcion="GMF", fuente="contabilidad"),
+        ]
+
+        resultado = cruzar_movimientos(banco, contabilidad, "occidente")
+
+        self.assertEqual(len(resultado["gastos_bancarios_cruzados"]), 1)
+        self.assertEqual(resultado["regla2"], [])
+
+    def test_cruza_gastos_bancarios_no_borra_creditos_duplicados(self):
+        """
+        Regresión: contabilidad_restante usaba un filtro 'if m != match' sobre
+        un dataclass con __eq__ por valor. Con dos créditos idénticos en
+        contabilidad, eso eliminaba AMBOS en vez de solo el que hizo match
+        con el total de gastos bancarios.
+        """
+        gastos_banco = [mov(200, "D", descripcion="GMF")]
+        credito_match = mov(200, "C", descripcion="GMF", fuente="contabilidad")
+        credito_duplicado = mov(200, "C", descripcion="GMF", fuente="contabilidad")
+        otro_credito = mov(500, "C", descripcion="OTRO", fuente="contabilidad")
+        contabilidad = [credito_match, credito_duplicado, otro_credito]
+
+        cruzados, sin_cruzar, restante = cruzar_gastos_bancarios(
+            gastos_banco, contabilidad
+        )
+
+        self.assertEqual(cruzados, gastos_banco)
+        self.assertEqual(sin_cruzar, [])
+        # Solo debe eliminarse UNA de las dos coincidencias de 200, no ambas.
+        self.assertEqual(len(restante), 2)
+        valores_restantes = sorted(m.valor for m in restante)
+        self.assertEqual(valores_restantes, [200, 500])
