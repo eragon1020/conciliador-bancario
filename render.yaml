@@ -39,7 +39,7 @@ services:
     staticPublishPath: "./dist"
     envVars:
       - key: VITE_API_URL
-        value: "https://conciliador-backend.onrender.com"
+        value: "https://conciliador-backend-bptx.onrender.com"
     routes:
       - type: rewrite
         source: /*

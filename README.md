@@ -124,8 +124,10 @@ Levanta PostgreSQL, el backend Django (puerto 8000) y el frontend Vite (puerto 5
    - `conciliador-db`: PostgreSQL.
    - `conciliador-backend`: Web Service Python (`backend/build.sh` + gunicorn).
    - `conciliador-frontend`: Static Site (build de Vite).
-4. Espera los builds. La URL del backend queda en `https://conciliador-backend.onrender.com` y la del frontend en `https://conciliador-frontend.onrender.com`.
-5. Swagger queda publicado en `https://conciliador-backend.onrender.com/api/docs/`.
+4. Espera los builds. Las URLs asignadas son:
+   - Backend: `https://conciliador-backend-bptx.onrender.com`
+   - Frontend: `https://conciliador-frontend-m7zu.onrender.com`
+5. Swagger queda publicado en `https://conciliador-backend-bptx.onrender.com/api/docs/`.
 
 ### Variables de entorno del backend
 
@@ -143,7 +145,7 @@ Levanta PostgreSQL, el backend Django (puerto 8000) y el frontend Vite (puerto 5
 
 | Variable | Valor |
 |---|---|
-| `VITE_API_URL` | `https://conciliador-backend.onrender.com` |
+| `VITE_API_URL` | `https://conciliador-backend-bptx.onrender.com` |
 
 `frontend/src/services/api.ts` acepta tanto la URL completa como solo el host (antepone `https://`).
 
@@ -151,7 +153,7 @@ Levanta PostgreSQL, el backend Django (puerto 8000) y el frontend Vite (puerto 5
 
 - El plan gratuito de Render puede tardar en “despertar” el servicio; la primera petición puede demorar.
 - La base PostgreSQL gratuita de Render tiene vigencia limitada; revisa el plan antes de la entrega final.
-- Si quieres restringir CORS, cambia `CORS_ALLOW_ALL_ORIGINS=False` y define `CORS_ALLOWED_ORIGINS=https://conciliador-frontend.onrender.com`.
+- Si quieres restringir CORS, cambia `CORS_ALLOW_ALL_ORIGINS=False` y define `CORS_ALLOWED_ORIGINS=https://conciliador-frontend-m7zu.onrender.com`.
 - Si Render asigna un subdominio distinto al esperado (porque `conciliador-backend` ya está tomado), actualiza `VITE_API_URL` con la URL real del backend y vuelve a desplegar el frontend (los static sites guardan esa variable en tiempo de build).
 
 ## Autor
